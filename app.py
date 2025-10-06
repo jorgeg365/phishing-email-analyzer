@@ -84,10 +84,18 @@ def health_check():
     return jsonify({'status': 'healthy'})
 
 # Create directories if they don't exist (for local development)
-if not os.path.exists('templates'):
-    os.makedirs('templates', exist_ok=True)
-if not os.path.exists('static'):
-    os.makedirs('static', exist_ok=True)
+try:
+    if not os.path.exists('templates'):
+        os.makedirs('templates', exist_ok=True)
+    if not os.path.exists('static'):
+        os.makedirs('static', exist_ok=True)
+except:
+    # Skip directory creation in serverless environment
+    pass
+
+# For Vercel deployment - expose the app instance
+def application(environ, start_response):
+    return app(environ, start_response)
 
 if __name__ == '__main__':
     app.run(debug=True, host='0.0.0.0', port=5000)
