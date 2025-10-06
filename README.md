@@ -258,6 +258,32 @@ import logging
 logging.basicConfig(level=logging.DEBUG)
 ```
 
+## ☁️ Cloud Deployment (Vercel)
+
+### Deploy to Vercel (Recommended)
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/jorgeg365/phishing-email-analyzer)
+
+**One-Click Deployment:**
+1. Click the "Deploy with Vercel" button above
+2. Connect your GitHub account
+3. Import the repository
+4. Deploy automatically
+
+**Manual Deployment:**
+1. Install Vercel CLI: `npm i -g vercel`
+2. Login to Vercel: `vercel login`
+3. Deploy: `vercel --prod`
+
+### Environment Configuration
+No environment variables required - the app works out of the box!
+
+### Alternative Cloud Platforms
+- **Heroku:** Add `Procfile` with `web: python app.py`
+- **Railway:** Connect GitHub repo directly
+- **PythonAnywhere:** Upload files and configure WSGI
+- **AWS/Google Cloud:** Use container deployment
+
 ## Contact
 
 For issues or questions, please refer to the source code comments and documentation.

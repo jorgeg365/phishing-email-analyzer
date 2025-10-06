@@ -83,11 +83,11 @@ def health_check():
     """Health check endpoint"""
     return jsonify({'status': 'healthy'})
 
+# Create directories if they don't exist (for local development)
+if not os.path.exists('templates'):
+    os.makedirs('templates', exist_ok=True)
+if not os.path.exists('static'):
+    os.makedirs('static', exist_ok=True)
+
 if __name__ == '__main__':
-    # Create templates directory if it doesn't exist
-    if not os.path.exists('templates'):
-        os.makedirs('templates')
-    if not os.path.exists('static'):
-        os.makedirs('static')
-    
     app.run(debug=True, host='0.0.0.0', port=5000)

@@ -1,0 +1,93 @@
+from flask import Flask, render_template, request, jsonify
+import os
+import sys
+import tempfile
+
+# Add the parent directory to Python path to import email_analyzer
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from email_analyzer import EmailAnalyzer
+
+app = Flask(__name__, 
+           template_folder='../templates',
+           static_folder='../static')
+app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16MB max file size
+
+# Initialize the email analyzer
+analyzer = EmailAnalyzer()
+
+@app.route('/')
+def index():
+    """Main page with email input interface"""
+    return render_template('index.html')
+
+@app.route('/analyze', methods=['POST'])
+def analyze_email():
+    """Analyze uploaded email or pasted content"""
+    try:
+        email_content = None
+        
+        # Check if file was uploaded
+        if 'email_file' in request.files:
+            file = request.files['email_file']
+            if file.filename != '':
+                if file.filename.lower().endswith('.eml'):
+                    email_content = file.read().decode('utf-8', errors='ignore')
+                else:
+                    return jsonify({
+                        'error': 'Please upload a .eml file'
+                    }), 400
+        
+        # Check if email was pasted
+        elif 'email_text' in request.form:
+            email_content = request.form['email_text']
+        
+        if not email_content:
+            return jsonify({
+                'error': 'Please provide email content either by uploading a .eml file or pasting email text'
+            }), 400
+        
+        # Parse and analyze the email
+        parsed_email = analyzer.parse_email(email_content)
+        analysis_result = analyzer.analyze_phishing_indicators(parsed_email)
+        
+        # Prepare response data
+        response_data = {
+            'success': True,
+            'suspicion_score': analysis_result['suspicion_score'],
+            'risk_level': analysis_result['risk_level'],
+            'summary': analysis_result['summary'],
+            'sender_ips': analysis_result['sender_ips'],
+            'email_details': {
+                'sender': parsed_email.get('sender', 'Unknown'),
+                'subject': parsed_email.get('subject', 'No Subject'),
+                'date': parsed_email.get('date', 'Unknown'),
+                'recipient': parsed_email.get('recipient', 'Unknown'),
+                'links_count': len(parsed_email.get('links', [])),
+                'attachments_count': len(parsed_email.get('attachments', []))
+            },
+            'detailed_analysis': {
+                'sender_analysis': analysis_result['indicators']['sender_analysis'],
+                'subject_analysis': analysis_result['indicators']['subject_analysis'],
+                'body_analysis': analysis_result['indicators']['body_analysis'],
+                'link_analysis': analysis_result['indicators']['link_analysis'],
+                'header_analysis': analysis_result['indicators']['header_analysis'],
+                'attachment_analysis': analysis_result['indicators']['attachment_analysis']
+            },
+            'links': parsed_email.get('links', [])[:10],  # Limit to first 10 links
+            'attachments': parsed_email.get('attachments', [])
+        }
+        
+        return jsonify(response_data)
+        
+    except Exception as e:
+        return jsonify({
+            'error': f'Analysis failed: {str(e)}'
+        }), 500
+
+@app.route('/api/health')
+def health_check():
+    """Health check endpoint"""
+    return jsonify({'status': 'healthy'})
+
+# For Vercel deployment
+app = app
