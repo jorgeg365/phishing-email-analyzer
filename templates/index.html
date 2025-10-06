@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Phishing Email Analyzer</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.0/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        .main-container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            backdrop-filter: blur(10px);
+            margin: 20px 0;
+        }
+        
+        .header-section {
+            background: linear-gradient(135deg, #ff6b6b, #feca57);
+            color: white;
+            border-radius: 20px 20px 0 0;
+            padding: 30px;
+            text-align: center;
+        }
+        
+        .upload-section {
+            border: 3px dashed #007bff;
+            border-radius: 15px;
+            padding: 40px;
+            text-align: center;
+            margin: 20px 0;
+            transition: all 0.3s ease;
+            background: #f8f9fa;
+        }
+        
+        .upload-section:hover {
+            border-color: #0056b3;
+            background: #e3f2fd;
+        }
+        
+        .upload-section.dragover {
+            border-color: #28a745;
+            background: #d4edda;
+        }
+        
+        .risk-indicator {
+            border-radius: 15px;
+            padding: 20px;
+            margin: 20px 0;
+            text-align: center;
+            font-weight: bold;
+            font-size: 1.2em;
+        }
+        
+        .risk-minimal { background: #d4edda; color: #155724; border: 2px solid #c3e6cb; }
+        .risk-low { background: #fff3cd; color: #856404; border: 2px solid #ffeaa7; }
+        .risk-medium { background: #f8d7da; color: #721c24; border: 2px solid #f5c6cb; }
+        .risk-high { background: #f8d7da; color: #721c24; border: 2px solid #dc3545; }
+        
+        .score-circle {
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2em;
+            font-weight: bold;
+            margin: 0 auto 20px;
+            position: relative;
+        }
+        
+        .analysis-card {
+            border: none;
+            border-radius: 15px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+            margin: 15px 0;
+            transition: transform 0.3s ease;
+        }
+        
+        .analysis-card:hover {
+            transform: translateY(-5px);
+        }
+        
+        .flag-item {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            border-radius: 8px;
+            padding: 8px 12px;
+            margin: 5px 0;
+            font-size: 0.9em;
+        }
+        
+        .email-details {
+            background: #e3f2fd;
+            border-radius: 10px;
+            padding: 15px;
+            margin: 15px 0;
+        }
+        
+        .btn-analyze {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            border: none;
+            border-radius: 25px;
+            padding: 12px 40px;
+            font-weight: bold;
+            color: white;
+            transition: all 0.3s ease;
+        }
+        
+        .btn-analyze:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(102, 126, 234, 0.4);
+            color: white;
+        }
+        
+        .loading-spinner {
+            display: none;
+        }
+        
+        .nav-tabs .nav-link {
+            border-radius: 10px 10px 0 0;
+            border: none;
+            background: #f8f9fa;
+            color: #6c757d;
+            margin-right: 5px;
+        }
+        
+        .nav-tabs .nav-link.active {
+            background: #007bff;
+            color: white;
+        }
+        
+        .summary-item {
+            background: #f8f9fa;
+            border-left: 4px solid #007bff;
+            padding: 10px 15px;
+            margin: 8px 0;
+            border-radius: 0 8px 8px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid">
+        <div class="row justify-content-center">
+            <div class="col-lg-10 col-xl-8">
+                <div class="main-container">
+                    <!-- Header -->
+                    <div class="header-section">
+                        <h1><i class="fas fa-shield-alt"></i> Phishing Email Analyzer</h1>
+                        <p class="mb-0">Upload or paste email content to detect phishing attempts</p>
+                    </div>
+                    
+                    <!-- Input Section -->
+                    <div class="p-4">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="upload-section" id="dropZone">
+                                    <i class="fas fa-cloud-upload-alt fa-3x text-primary mb-3"></i>
+                                    <h4>Upload Email File</h4>
+                                    <p class="text-muted">Drag & drop a .eml file here or click to browse</p>
+                                    <input type="file" id="emailFile" accept=".eml" class="d-none">
+                                    <button class="btn btn-outline-primary" onclick="document.getElementById('emailFile').click()">
+                                        <i class="fas fa-folder-open"></i> Browse Files
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <h4 class="mb-3"><i class="fas fa-paste"></i> Or Paste Email Content</h4>
+                                <textarea id="emailText" class="form-control" rows="10" 
+                                         placeholder="Paste raw email content here (including headers)..."></textarea>
+                            </div>
+                        </div>
+                        
+                        <div class="text-center mt-4">
+                            <button id="analyzeBtn" class="btn btn-analyze btn-lg">
+                                <i class="fas fa-search"></i> Analyze Email
+                            </button>
+                            <div class="loading-spinner mt-3">
+                                <div class="spinner-border text-primary" role="status">
+                                    <span class="visually-hidden">Analyzing...</span>
+                                </div>
+                                <p class="mt-2">Analyzing email for phishing indicators...</p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Results Section -->
+                    <div id="resultsSection" class="p-4" style="display: none;">
+                        <hr>
+                        <h2 class="text-center mb-4"><i class="fas fa-chart-line"></i> Analysis Results</h2>
+                        
+                        <!-- Risk Score -->
+                        <div class="text-center mb-4">
+                            <div id="scoreCircle" class="score-circle mx-auto"></div>
+                            <div id="riskIndicator" class="risk-indicator"></div>
+                        </div>
+                        
+                        <!-- Summary -->
+                        <div id="summarySection" class="mb-4"></div>
+                        
+                        <!-- Email Details -->
+                        <div id="emailDetailsSection" class="email-details"></div>
+                        
+                        <!-- Detailed Analysis Tabs -->
+                        <ul class="nav nav-tabs" id="analysisTab" role="tablist">
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link active" id="overview-tab" data-bs-toggle="tab" data-bs-target="#overview" type="button" role="tab">
+                                    <i class="fas fa-eye"></i> Overview
+                                </button>
+                            </li>
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link" id="sender-tab" data-bs-toggle="tab" data-bs-target="#sender" type="button" role="tab">
+                                    <i class="fas fa-user"></i> Sender
+                                </button>
+                            </li>
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link" id="content-tab" data-bs-toggle="tab" data-bs-target="#content" type="button" role="tab">
+                                    <i class="fas fa-file-alt"></i> Content
+                                </button>
+                            </li>
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link" id="links-tab" data-bs-toggle="tab" data-bs-target="#links" type="button" role="tab">
+                                    <i class="fas fa-link"></i> Links
+                                </button>
+                            </li>
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link" id="technical-tab" data-bs-toggle="tab" data-bs-target="#technical" type="button" role="tab">
+                                    <i class="fas fa-cog"></i> Technical
+                                </button>
+                            </li>
+                        </ul>
+                        
+                        <div class="tab-content" id="analysisTabContent">
+                            <div class="tab-pane fade show active" id="overview" role="tabpanel">
+                                <div id="overviewContent" class="p-3"></div>
+                            </div>
+                            <div class="tab-pane fade" id="sender" role="tabpanel">
+                                <div id="senderContent" class="p-3"></div>
+                            </div>
+                            <div class="tab-pane fade" id="content" role="tabpanel">
+                                <div id="contentContent" class="p-3"></div>
+                            </div>
+                            <div class="tab-pane fade" id="links" role="tabpanel">
+                                <div id="linksContent" class="p-3"></div>
+                            </div>
+                            <div class="tab-pane fade" id="technical" role="tabpanel">
+                                <div id="technicalContent" class="p-3"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.0/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // File upload handling
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('emailFile');
+        const emailText = document.getElementById('emailText');
+        const analyzeBtn = document.getElementById('analyzeBtn');
+        const loadingSpinner = document.querySelector('.loading-spinner');
+        const resultsSection = document.getElementById('resultsSection');
+
+        // Drag and drop functionality
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('dragover');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('dragover');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                handleFile(files[0]);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFile(e.target.files[0]);
+            }
+        });
+
+        function handleFile(file) {
+            if (file.name.toLowerCase().endsWith('.eml')) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    emailText.value = e.target.result;
+                };
+                reader.readAsText(file);
+            } else {
+                alert('Please select a .eml file');
+            }
+        }
+
+        // Analysis functionality
+        analyzeBtn.addEventListener('click', analyzeEmail);
+
+        async function analyzeEmail() {
+            const fileContent = fileInput.files[0];
+            const textContent = emailText.value.trim();
+
+            if (!fileContent && !textContent) {
+                alert('Please upload a .eml file or paste email content');
+                return;
+            }
+
+            // Show loading state
+            analyzeBtn.disabled = true;
+            loadingSpinner.style.display = 'block';
+            resultsSection.style.display = 'none';
+
+            try {
+                const formData = new FormData();
+                
+                if (fileContent) {
+                    formData.append('email_file', fileContent);
+                } else {
+                    formData.append('email_text', textContent);
+                }
+
+                const response = await fetch('/analyze', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const result = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(result.error || 'Analysis failed');
+                }
+
+                displayResults(result);
+
+            } catch (error) {
+                alert('Error: ' + error.message);
+            } finally {
+                analyzeBtn.disabled = false;
+                loadingSpinner.style.display = 'none';
+            }
+        }
+
+        function displayResults(result) {
+            // Update score circle
+            const scoreCircle = document.getElementById('scoreCircle');
+            const score = result.suspicion_score;
+            scoreCircle.textContent = score + '%';
+            
+            // Set score circle color based on risk level
+            scoreCircle.className = 'score-circle mx-auto';
+            if (score >= 70) scoreCircle.style.background = 'linear-gradient(135deg, #ff6b6b, #ee5a52)';
+            else if (score >= 40) scoreCircle.style.background = 'linear-gradient(135deg, #feca57, #ff9ff3)';
+            else if (score >= 20) scoreCircle.style.background = 'linear-gradient(135deg, #48dbfb, #0abde3)';
+            else scoreCircle.style.background = 'linear-gradient(135deg, #1dd1a1, #10ac84)';
+            
+            scoreCircle.style.color = 'white';
+
+            // Update risk indicator
+            const riskIndicator = document.getElementById('riskIndicator');
+            riskIndicator.textContent = `Risk Level: ${result.risk_level}`;
+            riskIndicator.className = `risk-indicator risk-${result.risk_level.toLowerCase()}`;
+
+            // Display summary
+            displaySummary(result.summary);
+            
+            // Display email details
+            displayEmailDetails(result.email_details, result.sender_ips);
+            
+            // Display detailed analysis
+            displayDetailedAnalysis(result.detailed_analysis, result.links, result.attachments);
+            
+            // Show results section
+            resultsSection.style.display = 'block';
+            resultsSection.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function displaySummary(summary) {
+            const summarySection = document.getElementById('summarySection');
+            let summaryHtml = '<h4><i class="fas fa-clipboard-list"></i> Analysis Summary</h4>';
+            
+            summary.forEach(item => {
+                summaryHtml += `<div class="summary-item">${item}</div>`;
+            });
+            
+            summarySection.innerHTML = summaryHtml;
+        }
+
+        function displayEmailDetails(details, senderIps) {
+            const detailsSection = document.getElementById('emailDetailsSection');
+            
+            let ipsHtml = senderIps.length > 0 ? 
+                `<strong>Sender IPs:</strong> ${senderIps.join(', ')}` : 
+                '<strong>Sender IPs:</strong> Not detected';
+            
+            detailsSection.innerHTML = `
+                <h4><i class="fas fa-envelope"></i> Email Details</h4>
+                <div class="row">
+                    <div class="col-md-6">
+                        <p><strong>From:</strong> ${details.sender}</p>
+                        <p><strong>To:</strong> ${details.recipient}</p>
+                        <p><strong>Subject:</strong> ${details.subject}</p>
+                    </div>
+                    <div class="col-md-6">
+                        <p><strong>Date:</strong> ${details.date}</p>
+                        <p><strong>Links:</strong> ${details.links_count}</p>
+                        <p><strong>Attachments:</strong> ${details.attachments_count}</p>
+                        <p>${ipsHtml}</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        function displayDetailedAnalysis(analysis, links, attachments) {
+            // Overview tab
+            let overviewHtml = '<h5>Risk Breakdown</h5>';
+            const categories = ['sender_analysis', 'subject_analysis', 'body_analysis', 'link_analysis', 'header_analysis', 'attachment_analysis'];
+            const categoryNames = ['Sender', 'Subject', 'Body', 'Links', 'Headers', 'Attachments'];
+            
+            categories.forEach((category, index) => {
+                const data = analysis[category];
+                const percentage = Math.round((data.score / data.max_score) * 100);
+                overviewHtml += `
+                    <div class="analysis-card card">
+                        <div class="card-body">
+                            <h6>${categoryNames[index]} Analysis</h6>
+                            <div class="progress mb-2">
+                                <div class="progress-bar ${getProgressBarClass(percentage)}" 
+                                     style="width: ${percentage}%" 
+                                     aria-valuenow="${percentage}" aria-valuemin="0" aria-valuemax="100">
+                                    ${percentage}%
+                                </div>
+                            </div>
+                            <small class="text-muted">${data.score}/${data.max_score} points</small>
+                        </div>
+                    </div>
+                `;
+            });
+            document.getElementById('overviewContent').innerHTML = overviewHtml;
+
+            // Sender tab
+            displayAnalysisTab('senderContent', 'Sender Analysis', analysis.sender_analysis);
+            
+            // Content tab
+            let contentHtml = '<div class="row">';
+            contentHtml += '<div class="col-md-6">' + createAnalysisCard('Subject Analysis', analysis.subject_analysis) + '</div>';
+            contentHtml += '<div class="col-md-6">' + createAnalysisCard('Body Analysis', analysis.body_analysis) + '</div>';
+            contentHtml += '</div>';
+            document.getElementById('contentContent').innerHTML = contentHtml;
+            
+            // Links tab
+            displayLinksTab(links, analysis.link_analysis);
+            
+            // Technical tab
+            let technicalHtml = '<div class="row">';
+            technicalHtml += '<div class="col-md-6">' + createAnalysisCard('Header Analysis', analysis.header_analysis) + '</div>';
+            technicalHtml += '<div class="col-md-6">' + createAnalysisCard('Attachment Analysis', analysis.attachment_analysis) + '</div>';
+            technicalHtml += '</div>';
+            
+            if (attachments.length > 0) {
+                technicalHtml += '<div class="mt-4"><h5>Attachments Found</h5>';
+                attachments.forEach(att => {
+                    technicalHtml += `
+                        <div class="alert alert-info">
+                            <strong>${att.filename}</strong><br>
+                            Type: ${att.content_type}<br>
+                            Size: ${(att.size / 1024).toFixed(1)} KB
+                        </div>
+                    `;
+                });
+                technicalHtml += '</div>';
+            }
+            
+            document.getElementById('technicalContent').innerHTML = technicalHtml;
+        }
+
+        function displayAnalysisTab(elementId, title, analysisData) {
+            const element = document.getElementById(elementId);
+            element.innerHTML = createAnalysisCard(title, analysisData);
+        }
+
+        function createAnalysisCard(title, data) {
+            const percentage = Math.round((data.score / data.max_score) * 100);
+            let flagsHtml = '';
+            
+            if (data.flags.length > 0) {
+                flagsHtml = '<h6 class="mt-3">Issues Found:</h6>';
+                data.flags.forEach(flag => {
+                    flagsHtml += `<div class="flag-item"><i class="fas fa-exclamation-triangle text-warning"></i> ${flag}</div>`;
+                });
+            } else {
+                flagsHtml = '<div class="alert alert-success mt-3"><i class="fas fa-check-circle"></i> No issues detected</div>';
+            }
+
+            return `
+                <div class="analysis-card card">
+                    <div class="card-body">
+                        <h5>${title}</h5>
+                        <div class="progress mb-2">
+                            <div class="progress-bar ${getProgressBarClass(percentage)}" 
+                                 style="width: ${percentage}%" 
+                                 aria-valuenow="${percentage}" aria-valuemin="0" aria-valuemax="100">
+                                ${percentage}%
+                            </div>
+                        </div>
+                        <p class="text-muted">Score: ${data.score}/${data.max_score} points</p>
+                        ${flagsHtml}
+                    </div>
+                </div>
+            `;
+        }
+
+        function displayLinksTab(links, linkAnalysis) {
+            let linksHtml = createAnalysisCard('Link Analysis', linkAnalysis);
+            
+            if (links.length > 0) {
+                linksHtml += '<div class="mt-4"><h5>Links Found</h5>';
+                links.forEach((link, index) => {
+                    linksHtml += `
+                        <div class="analysis-card card">
+                            <div class="card-body">
+                                <h6>Link ${index + 1}</h6>
+                                <p><strong>URL:</strong> <code>${link.url}</code></p>
+                                <p><strong>Display Text:</strong> ${link.display_text}</p>
+                                <p><strong>Source:</strong> ${link.source}</p>
+                            </div>
+                        </div>
+                    `;
+                });
+                linksHtml += '</div>';
+            }
+            
+            document.getElementById('linksContent').innerHTML = linksHtml;
+        }
+
+        function getProgressBarClass(percentage) {
+            if (percentage >= 70) return 'bg-danger';
+            if (percentage >= 40) return 'bg-warning';
+            if (percentage >= 20) return 'bg-info';
+            return 'bg-success';
+        }
+    </script>
+</body>
+</html>

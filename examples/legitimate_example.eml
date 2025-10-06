@@ -1,0 +1,43 @@
+Return-Path: <noreply@github.com>
+Delivered-To: developer@example.com
+Received: from github.com ([140.82.112.3])
+	by mx.example.com with ESMTP id XYZ789
+	for <developer@example.com>; Mon, 05 Oct 2025 14:15:30 +0000
+From: GitHub <noreply@github.com>
+To: developer@example.com
+Subject: Pull request #123 has been merged
+Date: Mon, 05 Oct 2025 14:15:00 +0000
+Message-ID: <20251005141500.67890@github.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset=UTF-8
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=github.com; s=selector1;
+	h=From:To:Subject:Date:Message-ID;
+	bh=abc123def456;
+	b=xyz789abc123def456
+Authentication-Results: mx.example.com; 
+	spf=pass smtp.mailfrom=github.com;
+	dkim=pass header.d=github.com;
+	dmarc=pass
+
+<html>
+<body>
+<h2>Pull Request Merged</h2>
+<p>Hello developer,</p>
+
+<p>Your pull request #123 "Add new feature" has been successfully merged into the main branch.</p>
+
+<p><strong>Changes:</strong></p>
+<ul>
+<li>Added user authentication</li>
+<li>Updated documentation</li>
+<li>Fixed security vulnerability</li>
+</ul>
+
+<p><a href="https://github.com/your-org/your-repo/pull/123">View pull request</a></p>
+
+<p>Thank you for your contribution!</p>
+
+<p>Best regards,<br>
+The GitHub Team</p>
+</body>
+</html>
