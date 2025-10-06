@@ -175,6 +175,17 @@
                                 <h4 class="mb-3"><i class="fas fa-paste"></i> Or Paste Email Content</h4>
                                 <textarea id="emailText" class="form-control" rows="10" 
                                          placeholder="Paste raw email content here (including headers)..."></textarea>
+                                
+                                <div class="card mt-3">
+                                    <div class="card-body">
+                                        <h5 class="card-title"><i class="fas fa-link"></i> Quick URL Check</h5>
+                                        <div class="input-group">
+                                            <input id="urlInput" type="text" class="form-control" placeholder="https://example.com/suspicious">
+                                            <button id="urlCheckBtn" class="btn btn-outline-secondary">Check URL</button>
+                                        </div>
+                                        <div id="urlResult" class="mt-3"></div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                         
@@ -204,6 +215,9 @@
                         
                         <!-- Summary -->
                         <div id="summarySection" class="mb-4"></div>
+                        
+                        <!-- Mitigation Advice -->
+                        <div id="mitigationSection" class="mb-4"></div>
                         
                         <!-- Email Details -->
                         <div id="emailDetailsSection" class="email-details"></div>
@@ -266,6 +280,9 @@
         const dropZone = document.getElementById('dropZone');
         const fileInput = document.getElementById('emailFile');
         const emailText = document.getElementById('emailText');
+    const urlInput = document.getElementById('urlInput');
+    const urlCheckBtn = document.getElementById('urlCheckBtn');
+    const urlResult = document.getElementById('urlResult');
         const analyzeBtn = document.getElementById('analyzeBtn');
         const loadingSpinner = document.querySelector('.loading-spinner');
         const resultsSection = document.getElementById('resultsSection');
@@ -309,6 +326,7 @@
 
         // Analysis functionality
         analyzeBtn.addEventListener('click', analyzeEmail);
+    urlCheckBtn.addEventListener('click', checkUrl);
 
         async function analyzeEmail() {
             const fileContent = fileInput.files[0];
@@ -381,7 +399,8 @@
             displayEmailDetails(result.email_details, result.sender_ips);
             
             // Display detailed analysis
-            displayDetailedAnalysis(result.detailed_analysis, result.links, result.attachments);
+            displayDetailedAnalysis(result.detailed_analysis, result.links, result.attachments, result.av_results || []);
+            displayMitigations(result.mitigations || []);
             
             // Show results section
             resultsSection.style.display = 'block';
@@ -424,7 +443,7 @@
             `;
         }
 
-        function displayDetailedAnalysis(analysis, links, attachments) {
+    function displayDetailedAnalysis(analysis, links, attachments, avResults) {
             // Overview tab
             let overviewHtml = '<h5>Risk Breakdown</h5>';
             const categories = ['sender_analysis', 'subject_analysis', 'body_analysis', 'link_analysis', 'header_analysis', 'attachment_analysis'];
@@ -477,7 +496,28 @@
                         <div class="alert alert-info">
                             <strong>${att.filename}</strong><br>
                             Type: ${att.content_type}<br>
-                            Size: ${(att.size / 1024).toFixed(1)} KB
+                            Size: ${(att.size / 1024).toFixed(1)} KB<br>
+                            ${att.sha256 ? 'SHA256: <code>' + att.sha256 + '</code>' : ''}
+                        </div>
+                    `;
+                });
+                technicalHtml += '</div>';
+            }
+
+            // AV results
+            if (avResults.length > 0) {
+                technicalHtml += '<div class="mt-4"><h5>Attachment Security Scans</h5>';
+                avResults.forEach(res => {
+                    const clam = res.clamav || { status: 'skipped' };
+                    const vt = res.virustotal || { status: 'skipped' };
+                    technicalHtml += `
+                        <div class="analysis-card card">
+                            <div class="card-body">
+                                <h6>${res.filename || 'Attachment'}</h6>
+                                <p><strong>ClamAV:</strong> ${clam.status}${clam.signature ? ' (' + clam.signature + ')' : ''}</p>
+                                <p><strong>VirusTotal:</strong> ${vt.status}${vt.positives !== undefined && vt.positives !== null ? ' (malicious detections: ' + vt.positives + ')' : ''}
+                                ${vt.link ? ' - <a href="' + vt.link + '" target="_blank">View Report</a>' : ''}</p>
+                            </div>
                         </div>
                     `;
                 });
@@ -485,6 +525,19 @@
             }
             
             document.getElementById('technicalContent').innerHTML = technicalHtml;
+        }
+
+        function displayMitigations(mitigations) {
+            const section = document.getElementById('mitigationSection');
+            if (!mitigations || mitigations.length === 0) {
+                section.innerHTML = '';
+                return;
+            }
+            let html = '<h4><i class="fas fa-lightbulb"></i> Mitigation Advice</h4>';
+            mitigations.forEach(m => {
+                html += `<div class="summary-item"><strong>${m.flag}:</strong> ${m.advice}</div>`;
+            });
+            section.innerHTML = html;
         }
 
         function displayAnalysisTab(elementId, title, analysisData) {
@@ -551,6 +604,45 @@
             if (percentage >= 40) return 'bg-warning';
             if (percentage >= 20) return 'bg-info';
             return 'bg-success';
+        }
+
+        async function checkUrl() {
+            const url = (urlInput.value || '').trim();
+            if (!url) {
+                urlResult.innerHTML = '<div class="alert alert-warning">Please enter a URL.</div>';
+                return;
+            }
+            urlResult.innerHTML = '<div class="text-muted">Checking URL reputation...</div>';
+            try {
+                const resp = await fetch('/check_url', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url })
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.success) throw new Error(data.error || 'Failed to check URL');
+                const r = data.result;
+                const vt = r.vt || {};
+                const flags = (r.flags || []).map(f => `<li>${f}</li>`).join('');
+                urlResult.innerHTML = `
+                    <div class="analysis-card card">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <div><strong>Risk:</strong> ${r.risk_level} (${r.score}/${r.max_score})</div>
+                                    <div><strong>Host:</strong> ${r.host || ''}</div>
+                                    <div><strong>Scheme:</strong> ${r.scheme || ''}</div>
+                                </div>
+                                <span class="badge ${r.risk_level==='HIGH' ? 'bg-danger' : r.risk_level==='MEDIUM' ? 'bg-warning' : r.risk_level==='LOW' ? 'bg-info' : 'bg-success'}">${r.risk_level}</span>
+                            </div>
+                            ${flags ? `<div class="mt-2"><strong>Flags:</strong><ul>${flags}</ul></div>` : ''}
+                            <div class="mt-2"><strong>VirusTotal:</strong> ${vt.status || 'skipped'} ${vt.link ? `- <a href="${vt.link}" target="_blank">View Report</a>` : ''} ${vt.positives!=null ? `(malicious: ${vt.positives})` : ''}</div>
+                        </div>
+                    </div>
+                `;
+            } catch (e) {
+                urlResult.innerHTML = `<div class="alert alert-danger">${e.message}</div>`;
+            }
         }
     </script>
 </body>

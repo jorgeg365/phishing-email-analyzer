@@ -2,6 +2,9 @@ from flask import Flask, render_template, request, jsonify
 import os
 import tempfile
 from email_analyzer import EmailAnalyzer
+from dotenv import load_dotenv
+
+load_dotenv()
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16MB max file size
@@ -43,6 +46,27 @@ def analyze_email():
         # Parse and analyze the email
         parsed_email = analyzer.parse_email(email_content)
         analysis_result = analyzer.analyze_phishing_indicators(parsed_email)
+
+        # Optional: AV scan and sandbox lookups for attachments
+        av_results = []
+        vt_api_key = os.getenv('VIRUSTOTAL_API_KEY')
+        for att in parsed_email.get('attachments', []):
+            # We don't persist attachments; decode from original content if available
+            att_scan = {
+                'filename': att.get('filename'),
+                'sha256': att.get('sha256'),
+                'size': att.get('size'),
+                'clamav': None,
+                'virustotal': None
+            }
+            att_bytes = att.get('content_bytes')
+            if att_bytes:
+                att_scan['clamav'] = analyzer.scan_buffer_with_clamav(att_bytes)
+                att_scan['virustotal'] = analyzer.virustotal_lookup(att_bytes, vt_api_key)
+            else:
+                att_scan['clamav'] = {'engine': 'ClamAV', 'status': 'skipped', 'signature': None}
+                att_scan['virustotal'] = {'engine': 'VirusTotal', 'status': 'skipped', 'positives': None, 'link': None}
+            av_results.append(att_scan)
         
         # Prepare response data
         response_data = {
@@ -68,7 +92,9 @@ def analyze_email():
                 'attachment_analysis': analysis_result['indicators']['attachment_analysis']
             },
             'links': parsed_email.get('links', [])[:10],  # Limit to first 10 links
-            'attachments': parsed_email.get('attachments', [])
+            'attachments': parsed_email.get('attachments', []),
+            'mitigations': analysis_result.get('mitigations', []),
+            'av_results': av_results
         }
         
         return jsonify(response_data)
@@ -82,6 +108,19 @@ def analyze_email():
 def health_check():
     """Health check endpoint"""
     return jsonify({'status': 'healthy'})
+
+@app.route('/check_url', methods=['POST'])
+def check_url():
+    try:
+        payload = request.get_json(silent=True) or {}
+        url = payload.get('url') or request.form.get('url')
+        if not url:
+            return jsonify({'error': 'Missing url parameter'}), 400
+        vt_api_key = os.getenv('VIRUSTOTAL_API_KEY')
+        result = analyzer.analyze_url(url, vt_api_key=vt_api_key)
+        return jsonify({'success': True, 'result': result})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 # Create directories if they don't exist (for local development)
 try:

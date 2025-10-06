@@ -8,6 +8,14 @@ from email.parser import BytesParser
 import dns.resolver
 import requests
 from bs4 import BeautifulSoup
+import os
+import hashlib
+from typing import Optional
+from urllib.parse import urlparse, unquote
+try:
+    import pyclamd
+except Exception:
+    pyclamd = None
 
 
 class EmailAnalyzer:
@@ -34,6 +42,23 @@ class EmailAnalyzer:
             r'.*support.*@.*',
             r'.*service.*@.*'
         ]
+
+        # Mitigation advice per flag keyword
+        self.mitigation_catalog = {
+            'Reply-To address differs from sender': 'Verify the sender identity through a separate trusted channel (org chat/phone). Do not reply to the email.',
+            'Suspicious domain encoding or format': 'Open the domain in a safe environment or contact IT before proceeding.',
+            'Phishing keyword found': 'Treat the message with caution. Avoid clicking links. Validate with the known service directly.',
+            'Multiple urgency indicators in subject': 'Pause and verify through an alternative channel. Urgency is a common phishing tactic.',
+            'Pressure tactic detected': 'Never act under pressure. Validate with your security/contact team first.',
+            'Personal information request': 'Never send credentials or sensitive data over email. Contact the requester via official channels.',
+            'URL shortener detected': 'Expand the short URL using a trusted expander or security tool before visiting.',
+            'Misleading link text detected': 'Hover and compare link text to URL. Navigate directly to the site instead of clicking.',
+            'Suspicious TLD detected': 'Be cautious with free/abused TLDs. Validate the destination before visiting.',
+            'SPF authentication failed': 'Treat as suspicious. Verify with your mail/security team.',
+            'No DKIM signature found': 'Check if sender domain normally signs emails. Verify independently.',
+            'Authentication failure detected': 'Do not trust the message until verified by IT/security.',
+            'Suspicious attachment': 'Do not open. Scan with AV and submit to sandbox in an isolated environment.'
+        }
 
     def parse_email(self, email_content: str) -> Dict:
         """Parse email content and extract headers and body"""
@@ -74,10 +99,26 @@ class EmailAnalyzer:
                     elif content_type == 'text/html':
                         parsed_data['body_html'] = part.get_payload(decode=True).decode('utf-8', errors='ignore')
                     elif part.get_filename():
+                        raw = part.get_payload(decode=True) or b''
+                        size = len(raw)
+                        content_bytes = None
+                        sha256 = None
+                        # cap to 5 MB for in-memory scanning
+                        if size and size <= 5 * 1024 * 1024:
+                            content_bytes = raw
+                            try:
+                                sha256 = hashlib.sha256(raw).hexdigest()
+                            except Exception:
+                                sha256 = None
+                        else:
+                            # too large to keep in memory; skip bytes but still record size
+                            content_bytes = None
                         parsed_data['attachments'].append({
                             'filename': part.get_filename(),
                             'content_type': content_type,
-                            'size': len(part.get_payload(decode=True) or b'')
+                            'size': size,
+                            'sha256': sha256,
+                            'content_bytes': content_bytes
                         })
             else:
                 content_type = msg.get_content_type()
@@ -200,8 +241,35 @@ class EmailAnalyzer:
             'risk_level': self._get_risk_level(suspicion_score),
             'indicators': indicators,
             'sender_ips': self.extract_sender_ip(parsed_email),
-            'summary': self._generate_summary(indicators, suspicion_score)
+            'summary': self._generate_summary(indicators, suspicion_score),
+            'mitigations': self._map_mitigations(indicators)
         }
+
+    def _map_mitigations(self, indicators: Dict) -> List[Dict[str, str]]:
+        """Map detected flags to one-line mitigation advice."""
+        advices = []
+        for category, analysis in indicators.items():
+            for flag in analysis['flags']:
+                tip = None
+                # exact match
+                if flag in self.mitigation_catalog:
+                    tip = self.mitigation_catalog[flag]
+                else:
+                    # fuzzy based on key fragments
+                    for key in self.mitigation_catalog:
+                        if key.lower() in flag.lower():
+                            tip = self.mitigation_catalog[key]
+                            break
+                if tip:
+                    advices.append({'flag': flag, 'advice': tip})
+        # de-duplicate by flag
+        seen = set()
+        unique = []
+        for item in advices:
+            if item['flag'] not in seen:
+                seen.add(item['flag'])
+                unique.append(item)
+        return unique[:10]
 
     def _analyze_sender(self, parsed_email: Dict) -> Dict:
         """Analyze sender information for suspicious patterns"""
@@ -402,6 +470,63 @@ class EmailAnalyzer:
                     score += 5
                     flags.append(f"Suspicious attachment: {filename}")
                     break
+
+        return {
+            'score': min(score, max_score),
+            'max_score': max_score,
+            'flags': flags
+        }
+
+    # --- Antivirus and sandbox helpers ---
+    def scan_buffer_with_clamav(self, buf: bytes) -> Dict[str, Optional[str]]:
+        """Scan a byte buffer with ClamAV if available. Returns result dict."""
+        result = {'engine': 'ClamAV', 'status': 'unavailable', 'signature': None}
+        if not pyclamd:
+            return result
+        try:
+            # Try connecting to local clamd
+            try:
+                cd = pyclamd.ClamdNetworkSocket(host='127.0.0.1', port=3310)
+                cd.ping()
+            except Exception:
+                cd = pyclamd.ClamdUnixSocket()
+                cd.ping()
+            scan = cd.scan_stream(buf)
+            if scan is None:
+                result['status'] = 'clean'
+            else:
+                # scan is like {'stream': ('FOUND', 'Win.Test.EICAR_HDB-1')}
+                status, sig = list(scan.values())[0]
+                result['status'] = 'infected' if status == 'FOUND' else status
+                result['signature'] = sig
+            return result
+        except Exception:
+            return result
+
+    def virustotal_lookup(self, buf: bytes, api_key: Optional[str]) -> Dict[str, Optional[str]]:
+        """Optional: submit file hash to VirusTotal and return summary. Avoid uploads by default."""
+        vt = {'engine': 'VirusTotal', 'status': 'skipped', 'positives': None, 'link': None}
+        if not api_key:
+            return vt
+        try:
+            sha256 = hashlib.sha256(buf).hexdigest()
+            url = f'https://www.virustotal.com/api/v3/files/{sha256}'
+            headers = { 'x-apikey': api_key }
+            resp = requests.get(url, headers=headers, timeout=15)
+            if resp.status_code == 200:
+                data = resp.json()
+                stats = data.get('data', {}).get('attributes', {}).get('last_analysis_stats', {})
+                positives = stats.get('malicious', 0)
+                vt['status'] = 'known'
+                vt['positives'] = positives
+                vt['link'] = f'https://www.virustotal.com/gui/file/{sha256}'
+            elif resp.status_code == 404:
+                vt['status'] = 'unknown'
+            else:
+                vt['status'] = f'error:{resp.status_code}'
+            return vt
+        except Exception:
+            return vt
         
         return {
             'score': min(score, max_score),
@@ -446,3 +571,128 @@ class EmailAnalyzer:
                 summary.append(f"• {flag}")
         
         return summary
+
+    # =============== URL analysis ===============
+    def analyze_url(self, url: str, vt_api_key: Optional[str] = None) -> Dict:
+        """Analyze a single URL with heuristics and optional VirusTotal lookup.
+        No content fetching is performed; this is string analysis only.
+        """
+        url = url.strip()
+        flags: List[str] = []
+        score = 0
+        max_score = 30
+
+        try:
+            parsed = urlparse(url)
+        except Exception:
+            return {
+                'url': url,
+                'valid': False,
+                'risk_level': 'UNKNOWN',
+                'score': 0,
+                'flags': ['Invalid URL format'],
+                'vt': {'status': 'skipped'}
+            }
+
+        scheme = (parsed.scheme or '').lower()
+        netloc = (parsed.netloc or '').lower()
+        path_q = (parsed.path or '') + (('?' + parsed.query) if parsed.query else '')
+
+        # Heuristic checks
+        if scheme not in ('http', 'https'):
+            score += 3
+            flags.append('Non-http(s) scheme')
+        if scheme == 'http':
+            score += 3
+            flags.append('Unencrypted HTTP')
+
+        # IP-based host
+        if re.match(r'^\d{1,3}(?:\.\d{1,3}){3}$', netloc):
+            score += 4
+            flags.append('URL uses raw IP address')
+
+        # Punycode / IDN
+        if 'xn--' in netloc:
+            score += 4
+            flags.append('Internationalized (punycode) host')
+
+        # Suspicious TLDs
+        suspicious_tlds = ['.tk', '.ml', '.ga', '.cf', '.click', '.download']
+        for tld in suspicious_tlds:
+            if netloc.endswith(tld):
+                score += 3
+                flags.append(f'Suspicious TLD: {tld}')
+                break
+
+        # Excessive subdomains
+        if netloc.count('.') >= 4:
+            score += 3
+            flags.append('Excessive subdomains')
+
+        # URL contains userinfo (@)
+        if '@' in url:
+            score += 5
+            flags.append('Contains userinfo (@) in URL')
+
+        # Long URL
+        if len(url) > 120:
+            score += 2
+            flags.append('Unusually long URL')
+
+        # Obfuscation via encodings
+        pct_count = url.count('%')
+        if pct_count >= 5:
+            score += 3
+            flags.append('Heavy URL encoding')
+
+        # Mismatch between brand-looking path and host (heuristic)
+        suspicious_brands = ['microsoft', 'apple', 'paypal', 'bank', 'office365', 'google', 'amazon']
+        for brand in suspicious_brands:
+            if brand in path_q.lower() and brand not in netloc:
+                score += 4
+                flags.append(f'Brand keyword in path not in host: {brand}')
+                break
+
+        score = min(score, max_score)
+        risk_level = self._get_risk_level(int((score / max_score) * 100))
+
+        vt = self.virustotal_url_lookup(url, vt_api_key)
+
+        return {
+            'url': url,
+            'valid': True,
+            'host': netloc,
+            'scheme': scheme,
+            'score': score,
+            'max_score': max_score,
+            'risk_level': risk_level,
+            'flags': flags,
+            'vt': vt
+        }
+
+    def virustotal_url_lookup(self, url: str, api_key: Optional[str]) -> Dict[str, Optional[str]]:
+        """Optional: VirusTotal URL lookup by ID (no submission by default)."""
+        from base64 import urlsafe_b64encode
+        vt = {'engine': 'VirusTotal', 'status': 'skipped', 'positives': None, 'link': None}
+        if not api_key:
+            return vt
+        try:
+            # VT URL ID: base64url(url) without padding
+            encoded = urlsafe_b64encode(url.encode('utf-8')).decode('ascii').rstrip('=')
+            url_api = f'https://www.virustotal.com/api/v3/urls/{encoded}'
+            headers = { 'x-apikey': api_key }
+            resp = requests.get(url_api, headers=headers, timeout=15)
+            if resp.status_code == 200:
+                data = resp.json()
+                stats = data.get('data', {}).get('attributes', {}).get('last_analysis_stats', {})
+                positives = stats.get('malicious', 0)
+                vt['status'] = 'known'
+                vt['positives'] = positives
+                vt['link'] = f'https://www.virustotal.com/gui/url/{encoded}'
+            elif resp.status_code == 404:
+                vt['status'] = 'unknown'
+            else:
+                vt['status'] = f'error:{resp.status_code}'
+            return vt
+        except Exception:
+            return vt
