@@ -3,7 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Flask](https://img.shields.io/badge/Flask-2.3.3-green.svg)](https://flask.palletsprojects.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Security](https://img.shields.io/badge/Security-Email%20Analysis-red.svg)](https://github.com/yourusername/phishing-email-analyzer)
+[![Security](https://img.shields.io/badge/Security-Email%20Analysis-red.svg)](https://github.com/)
 
 A comprehensive web-based tool for analyzing email files and detecting phishing attempts. This tool extracts sender information, analyzes headers, identifies suspicious links, and provides a detailed suspicion score with an intuitive web interface.
 
@@ -31,7 +31,7 @@ Try the analyzer with the included sample files:
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/phishing-email-analyzer.git
+git clone https://github.com/YOUR_USERNAME/phishing-email-analyzer.git
 cd phishing-email-analyzer
 
 # Install dependencies
@@ -53,7 +53,7 @@ python app.py
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/yourusername/phishing-email-analyzer.git
+   git clone https://github.com/YOUR_USERNAME/phishing-email-analyzer.git
    cd phishing-email-analyzer
    ```
 
